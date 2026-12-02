@@ -1,6 +1,6 @@
 # SynthBridge
 
-Applicazione Shiny per eseguire e confrontare algoritmi di generazione di dati sintetici tabellari (data augmentation). L'interfaccia e l'orchestrazione sono in R; ogni algoritmo può essere scritto in R o in Python ed è un "plugin" in una cartella a sé. L'interfaccia è in italiano e in inglese.
+Applicazione Shiny per eseguiree e confrontare algoritmi di generazione di dati sintetici tabellari (data augmentation). L'interfaccia e l'orchestrazione sono in R; ogni algoritmo può essere scritto in R o in Python ed è un "plugin" in una cartella a sé. L'interfaccia è in italiano e in inglese.
 
 ## Avvio rapido
 
