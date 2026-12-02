@@ -1,0 +1,41 @@
+# ============================================================================
+#  algorithm.yaml - template per algoritmi di augmentation AUDIO
+#  (es. environmental-sound-classification, Synthio).
+#
+#  Copia questa cartella in algorithms/<tuo_id>/ oppure usa:
+#    Rscript tools/new_algorithm.R <tuo_id> audio
+# ============================================================================
+
+name: "NOME ALGORITMO AUDIO"
+modality: audio                       # tabular | image | audio
+requires_labels: false                # true se l'algoritmo usa etichette o caption (es. Synthio)
+backend: python                       # python | r
+entry: adapter.py
+python_env: __ID__
+# python_version: "3.11"
+authors: ["Nome Cognome"]
+reference: "https://link-al-paper-o-al-repository"
+description:
+  it: |
+    Template per algoritmi di augmentation audio.
+    Sostituisci questo testo con la descrizione dell'algoritmo.
+  en: |
+    Template for audio augmentation algorithms.
+    Replace this text with the algorithm description.
+
+params:
+  - name: noise_level
+    label: {it: "Livello rumore", en: "Noise level"}
+    type: numeric
+    default: 0.005
+    min: 0
+    max: 0.2
+    step: 0.001
+    help: {it: "Parametro di esempio (sostituire con i parametri dell'algoritmo).",
+           en: "Example parameter (replace with algorithm-specific parameters)."}
+
+  - name: preserve_labels
+    label: {it: "Mantieni etichette/caption", en: "Preserve labels/captions"}
+    type: logical
+    default: true
+    advanced: true

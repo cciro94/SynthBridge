@@ -8,6 +8,7 @@
 
 PARAM_TYPES <- c("integer", "numeric", "logical", "choice", "string", "integer_list")
 BACKENDS <- c("python", "r")
+MODALITIES <- c("tabular", "image", "audio")
 
 load_algorithms <- function(dir = project_path("algorithms")) {
   dirs <- list.dirs(dir, recursive = FALSE, full.names = TRUE)
@@ -44,6 +45,8 @@ read_algorithm <- function(path) {
   })
   spec$path <- normalizePath(path, winslash = "/")
   spec$id <- spec$id %||% basename(path)
+  spec$modality <- tolower(spec$modality %||% "tabular")
+  spec$requires_labels <- isTRUE(spec$requires_labels)
   spec$backend <- tolower(spec$backend %||% "")
   spec$entry <- spec$entry %||% if (spec$backend == "r") "generate.R" else "adapter.py"
   spec$`function` <- spec$`function` %||% "generate"
@@ -68,6 +71,7 @@ validate_algorithm <- function(spec) {
 
   if (is.null(spec$name) || !is_text_field(spec$name) || !nzchar(loc(spec$name, "it"))) add("v_no_name")
   if (!is_text_field(spec$description)) add("v_text_field", "description")
+  if (!spec$modality %in% MODALITIES) add("v_modality", paste(MODALITIES, collapse = ", "))
   if (!spec$backend %in% BACKENDS) add("v_backend", paste(BACKENDS, collapse = ", "))
   if (!file.exists(file.path(spec$path, spec$entry))) add("v_entry", spec$entry)
   if (spec$backend == "python" && !file.exists(file.path(spec$path, "requirements.txt"))) add("v_requirements")
@@ -126,4 +130,8 @@ algorithm_ready <- function(spec, cfg, lang = default_lang()) {
   } else {
     list(ok = FALSE, msg = tr("py_missing", lang, spec$python_env))
   }
+}
+
+algorithms_by_modality <- function(algs, modality = "tabular") {
+  Filter(function(a) identical(a$modality %||% "tabular", modality), algs)
 }

@@ -16,8 +16,8 @@
 
 param_input_id <- function(spec, p) paste0("param__", spec$id, "__", p$name)
 
-param_input <- function(spec, p) {
-  id <- param_input_id(spec, p)
+param_input <- function(spec, p, ns = identity) {
+  id <- ns(param_input_id(spec, p))
   label <- loc_ui(p$label %||% p$name)
   ctrl <- switch(p$type,
     integer = numericInput(id, label, value = p$default, min = p$min %||% NA, max = p$max %||% NA, step = p$step %||% 1),
@@ -33,11 +33,11 @@ param_input <- function(spec, p) {
   tags$div(class = "param-block", ctrl)
 }
 
-params_panel <- function(spec) {
+params_panel <- function(spec, ns = identity) {
   if (!length(spec$params)) return(tags$p(class = "text-muted", tr_ui("no_params")))
   adv <- vapply(spec$params, function(p) isTRUE(p$advanced), logical(1))
-  basic <- lapply(spec$params[!adv], function(p) param_input(spec, p))
-  advanced <- lapply(spec$params[adv], function(p) param_input(spec, p))
+  basic <- lapply(spec$params[!adv], function(p) param_input(spec, p, ns = ns))
+  advanced <- lapply(spec$params[adv], function(p) param_input(spec, p, ns = ns))
   tagList(
     basic,
     if (length(advanced)) tags$details(

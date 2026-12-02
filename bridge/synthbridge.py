@@ -37,17 +37,25 @@ MESSAGES = {
         "missing_file": "Il file '{entry}' non esiste in {dir}",
         "missing_fn": "In '{entry}' manca la funzione '{fn}(data, n_rows, params, info)'",
         "start": "Avvio {fn}() su {rows} righe x {cols} colonne",
+        "start_media": "Avvio {fn}() [{modality}] su {rows} file di input (target: {target})",
         "not_df": "generate() deve restituire un pandas.DataFrame, non {type}",
         "missing_cols": "Nel risultato mancano le colonne: {cols}",
+        "missing_file_col": "Nel manifest di output manca la colonna obbligatoria 'file'",
+        "missing_out_files": "File dichiarati nel manifest non trovati in output_dir: {files}",
         "done": "Completato: {rows} righe sintetiche in {secs:.1f}s",
+        "done_media": "Completato: {rows} file generati in {secs:.1f}s",
     },
     "en": {
         "missing_file": "File '{entry}' not found in {dir}",
         "missing_fn": "'{entry}' does not define '{fn}(data, n_rows, params, info)'",
         "start": "Running {fn}() on {rows} rows x {cols} columns",
+        "start_media": "Running {fn}() [{modality}] on {rows} input files (target: {target})",
         "not_df": "generate() must return a pandas.DataFrame, not {type}",
         "missing_cols": "Columns missing from the result: {cols}",
+        "missing_file_col": "Output manifest is missing required 'file' column",
+        "missing_out_files": "Files listed in output manifest not found in output_dir: {files}",
         "done": "Completed: {rows} synthetic rows in {secs:.1f}s",
+        "done_media": "Completed: {rows} generated files in {secs:.1f}s",
     },
 }
 LANG = os.environ.get("SYNTHBRIDGE_LANG", "it").lower()
@@ -137,35 +145,74 @@ def main():
         with open(os.path.join(run_dir, "job.json"), encoding="utf-8") as f:
             job = json.load(f)
 
-        data = pd.read_csv(os.path.join(run_dir, "input.csv"), keep_default_na=True)
-        data = apply_schema(data, job.get("schema", []))
+        modality = job.get("modality", "tabular")
         set_seed(job.get("seed"))
-
         schema = job.get("schema", [])
-        info = {
-            "seed": job.get("seed"),
-            "run_dir": run_dir,
-            "schema": schema,
-            "categorical_columns": [c["name"] for c in schema if c["type"] in ("categorical", "logical")],
-            "numeric_columns": [c["name"] for c in schema if c["type"] in ("numeric", "integer")],
-            "integer_columns": [c["name"] for c in schema if c["type"] == "integer"],
-            "progress": progress,
-        }
-
         fn = load_function(args.algorithm_dir, job.get("entry", "adapter.py"), job.get("function", "generate"))
-        print(tr("start", fn=job.get("function", "generate"), rows=len(data), cols=data.shape[1]), flush=True)
-        result = fn(data, int(job["n_rows"]), job.get("params", {}), info)
 
-        if not isinstance(result, pd.DataFrame):
-            raise TypeError(tr("not_df", type=type(result).__name__))
-        missing = [c for c in data.columns if c not in result.columns]
-        if missing:
-            raise ValueError(tr("missing_cols", cols=missing))
-        result = result[list(data.columns)]  # stesso ordine dei dati reali
+        if modality == "tabular":
+            data = pd.read_csv(os.path.join(run_dir, "input.csv"), keep_default_na=True)
+            data = apply_schema(data, schema)
+            info = {
+                "modality": "tabular",
+                "seed": job.get("seed"),
+                "run_dir": run_dir,
+                "schema": schema,
+                "categorical_columns": [c["name"] for c in schema if c["type"] in ("categorical", "logical")],
+                "numeric_columns": [c["name"] for c in schema if c["type"] in ("numeric", "integer")],
+                "integer_columns": [c["name"] for c in schema if c["type"] == "integer"],
+                "progress": progress,
+            }
+            print(tr("start", fn=job.get("function", "generate"), rows=len(data), cols=data.shape[1]), flush=True)
+            result = fn(data, int(job["n_rows"]), job.get("params", {}), info)
 
-        result.to_csv(os.path.join(run_dir, "synthetic.csv"), index=False)
-        write_json(status_path, {"ok": True, "elapsed": round(time.time() - t0, 2), "n_rows": len(result)})
-        print(tr("done", rows=len(result), secs=time.time() - t0), flush=True)
+            if not isinstance(result, pd.DataFrame):
+                raise TypeError(tr("not_df", type=type(result).__name__))
+            missing = [c for c in data.columns if c not in result.columns]
+            if missing:
+                raise ValueError(tr("missing_cols", cols=missing))
+            result = result[list(data.columns)]  # stesso ordine dei dati reali
+
+            result.to_csv(os.path.join(run_dir, "synthetic.csv"), index=False)
+            write_json(status_path, {"ok": True, "elapsed": round(time.time() - t0, 2), "n_rows": len(result)})
+            print(tr("done", rows=len(result), secs=time.time() - t0), flush=True)
+        else:
+            input_dir = os.path.abspath(os.path.join(run_dir, job.get("input_dir", "input")))
+            output_dir = os.path.abspath(os.path.join(run_dir, job.get("output_dir", "output")))
+            os.makedirs(output_dir, exist_ok=True)
+            manifest_in = os.path.join(run_dir, job.get("input_manifest", "input_manifest.csv"))
+            manifest_out = os.path.join(run_dir, job.get("output_manifest", "output_manifest.csv"))
+
+            data = pd.read_csv(manifest_in, keep_default_na=True, na_values=["", "NA"])
+            input_files = [os.path.join(input_dir, str(p)) for p in data["file"].tolist()] if "file" in data.columns else []
+            info = {
+                "modality": modality,
+                "seed": job.get("seed"),
+                "run_dir": run_dir,
+                "input_dir": input_dir,
+                "output_dir": output_dir,
+                "input_files": input_files,
+                "schema": schema,
+                "progress": progress,
+            }
+            print(tr("start_media", fn=job.get("function", "generate"), modality=modality,
+                     rows=len(data), target=int(job["n_rows"])), flush=True)
+            result = fn(data, int(job["n_rows"]), job.get("params", {}), info)
+
+            if not isinstance(result, pd.DataFrame):
+                raise TypeError(tr("not_df", type=type(result).__name__))
+            if "file" not in result.columns:
+                raise ValueError(tr("missing_file_col"))
+            missing_files = [
+                str(rel) for rel in result["file"].tolist()
+                if not os.path.isfile(os.path.join(output_dir, str(rel)))
+            ]
+            if missing_files:
+                raise FileNotFoundError(tr("missing_out_files", files=missing_files[:5]))
+
+            result.to_csv(manifest_out, index=False)
+            write_json(status_path, {"ok": True, "elapsed": round(time.time() - t0, 2), "n_rows": len(result)})
+            print(tr("done_media", rows=len(result), secs=time.time() - t0), flush=True)
         return 0
 
     except Exception as e:  # noqa: BLE001 - vogliamo riportare all'app qualunque errore

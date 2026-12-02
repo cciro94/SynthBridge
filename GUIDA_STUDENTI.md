@@ -134,6 +134,24 @@ Poi `shiny::runApp()`: il vostro algoritmo compare nel menu. Se lo modificate me
 
 **L'addestramento è lentissimo** – mettete come default valori piccoli (poche epoche) adatti a una prova in aula; chi vuole risultati migliori li alza dall'interfaccia.
 
+## Algoritmi per Immagini e Audio (`modality: image | audio`)
+
+Oltre ai dati tabellari (`modality: tabular`, valore di default), SynthBridge dispone delle schede **Immagini** e **Audio**. Per collegare un algoritmo di augmentation multimediale:
+
+1. Create la cartella partendo dal template dedicato:
+   ```bash
+   Rscript tools/new_algorithm.R fmix image
+   # oppure
+   Rscript tools/new_algorithm.R synthio audio
+   ```
+2. Impostate `modality: image` oppure `modality: audio` in `algorithm.yaml` (e `requires_labels: true` se l'algoritmo richiede etichette/caption).
+3. In `adapter.py`, la funzione `generate(data, n_rows, params, info)` riceve:
+   - `data`: `pandas.DataFrame` del manifest di input (`file` relativo a `info["input_dir"]`, più eventuali `label`, `caption`, ...);
+   - `n_rows`: numero di campioni da generare;
+   - `info["input_dir"]` e `info["output_dir"]`: cartelle di input e output del run;
+   - `info["input_files"]`: lista dei percorsi completi ai file di input.
+   Deve salvare i file generati in `info["output_dir"]` e restituire un `DataFrame` (output manifest) con almeno la colonna `file` (percorso relativo a `info["output_dir"]`).
+
 ## Cosa consegnare
 
 La sola cartella `algorithms/<vostro_id>/`, con:

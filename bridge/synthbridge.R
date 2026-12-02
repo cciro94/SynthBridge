@@ -17,16 +17,24 @@ MESSAGES <- list(
   it = c(missing_file = "Il file '%s' non esiste in %s",
          missing_fn = "In '%s' manca la funzione %s(data, n_rows, params, info)",
          start = "Avvio %s() su %d righe x %d colonne",
+         start_media = "Avvio %s() [%s] su %d file di input (target: %d)",
          not_df = "generate() deve restituire un data.frame, non %s",
          missing_cols = "Nel risultato mancano le colonne: %s",
+         missing_file_col = "Nel manifest di output manca la colonna obbligatoria 'file'",
+         missing_out_files = "File dichiarati nel manifest non trovati in output_dir: %s",
          done = "Completato: %d righe sintetiche in %.1fs",
+         done_media = "Completato: %d file generati in %.1fs",
          error = "ERRORE: "),
   en = c(missing_file = "File '%s' not found in %s",
          missing_fn = "'%s' does not define %s(data, n_rows, params, info)",
          start = "Running %s() on %d rows x %d columns",
+         start_media = "Running %s() [%s] on %d input files (target: %d)",
          not_df = "generate() must return a data.frame, not %s",
          missing_cols = "Columns missing from the result: %s",
+         missing_file_col = "Output manifest is missing required 'file' column",
+         missing_out_files = "Files listed in output manifest not found in output_dir: %s",
          done = "Completed: %d synthetic rows in %.1fs",
+         done_media = "Completed: %d generated files in %.1fs",
          error = "ERROR: ")
 )
 LANG <- tolower(Sys.getenv("SYNTHBRIDGE_LANG", "it"))
@@ -71,22 +79,8 @@ trace <- NULL   # pila delle chiamate nel punto dell'errore (non in quello del g
 
 result <- tryCatch(withCallingHandlers({
   job <- jsonlite::read_json(file.path(run_dir, "job.json"), simplifyVector = FALSE)
-  data <- utils::read.csv(file.path(run_dir, "input.csv"), stringsAsFactors = FALSE, check.names = FALSE,
-                          fileEncoding = "UTF-8")
-  data <- apply_schema(data, job$schema)
+  modality <- job$modality %||% "tabular"
   if (!is.null(job$seed)) set.seed(job$seed)
-
-  types <- vapply(job$schema, function(c) c$type, character(1))
-  names_ <- vapply(job$schema, function(c) c$name, character(1))
-  info <- list(
-    seed = job$seed,
-    run_dir = run_dir,
-    schema = job$schema,
-    categorical_columns = names_[types %in% c("categorical", "logical")],
-    numeric_columns = names_[types %in% c("numeric", "integer")],
-    integer_columns = names_[types == "integer"],
-    progress = progress
-  )
 
   entry <- file.path(algorithm_dir, job$entry %||% "generate.R")
   if (!file.exists(entry)) stop(tr("missing_file", basename(entry), algorithm_dir))
@@ -96,18 +90,68 @@ result <- tryCatch(withCallingHandlers({
   fname <- job$`function` %||% "generate"
   if (!exists(fname, envir = env, inherits = FALSE)) stop(tr("missing_fn", basename(entry), fname))
 
-  cat(tr("start", fname, nrow(data), ncol(data)), "\n", sep = "")
-  out <- get(fname, envir = env)(data, as.integer(job$n_rows), job$params, info)
+  if (modality == "tabular") {
+    data <- utils::read.csv(file.path(run_dir, "input.csv"), stringsAsFactors = FALSE, check.names = FALSE,
+                            fileEncoding = "UTF-8")
+    data <- apply_schema(data, job$schema)
+    types <- vapply(job$schema, function(c) c$type, character(1))
+    names_ <- vapply(job$schema, function(c) c$name, character(1))
+    info <- list(
+      modality = "tabular",
+      seed = job$seed,
+      run_dir = run_dir,
+      schema = job$schema,
+      categorical_columns = names_[types %in% c("categorical", "logical")],
+      numeric_columns = names_[types %in% c("numeric", "integer")],
+      integer_columns = names_[types == "integer"],
+      progress = progress
+    )
+    cat(tr("start", fname, nrow(data), ncol(data)), "\n", sep = "")
+    out <- get(fname, envir = env)(data, as.integer(job$n_rows), job$params, info)
 
-  if (!is.data.frame(out)) stop(tr("not_df", class(out)[1]))
-  missing <- setdiff(names(data), names(out))
-  if (length(missing)) stop(tr("missing_cols", paste(missing, collapse = ", ")))
-  out <- out[, names(data), drop = FALSE]
+    if (!is.data.frame(out)) stop(tr("not_df", class(out)[1]))
+    missing <- setdiff(names(data), names(out))
+    if (length(missing)) stop(tr("missing_cols", paste(missing, collapse = ", ")))
+    out <- out[, names(data), drop = FALSE]
 
-  utils::write.csv(out, file.path(run_dir, "synthetic.csv"), row.names = FALSE, fileEncoding = "UTF-8")
-  elapsed <- round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 2)
-  write_json_atomic(list(ok = TRUE, elapsed = elapsed, n_rows = nrow(out)), status_path)
-  cat(tr("done", nrow(out), elapsed), "\n", sep = "")
+    utils::write.csv(out, file.path(run_dir, "synthetic.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+    elapsed <- round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 2)
+    write_json_atomic(list(ok = TRUE, elapsed = elapsed, n_rows = nrow(out)), status_path)
+    cat(tr("done", nrow(out), elapsed), "\n", sep = "")
+  } else {
+    input_dir <- normalizePath(file.path(run_dir, job$input_dir %||% "input"), mustWork = FALSE)
+    output_dir <- normalizePath(file.path(run_dir, job$output_dir %||% "output"), mustWork = FALSE)
+    dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+    manifest_in <- file.path(run_dir, job$input_manifest %||% "input_manifest.csv")
+    manifest_out <- file.path(run_dir, job$output_manifest %||% "output_manifest.csv")
+
+    data <- utils::read.csv(manifest_in, stringsAsFactors = FALSE, check.names = FALSE,
+                            na.strings = c("", "NA"), fileEncoding = "UTF-8")
+    input_files <- if ("file" %in% names(data)) file.path(input_dir, as.character(data$file)) else character()
+    info <- list(
+      modality = modality,
+      seed = job$seed,
+      run_dir = run_dir,
+      input_dir = input_dir,
+      output_dir = output_dir,
+      input_files = input_files,
+      schema = job$schema,
+      progress = progress
+    )
+    cat(tr("start_media", fname, modality, nrow(data), as.integer(job$n_rows)), "\n", sep = "")
+    out <- get(fname, envir = env)(data, as.integer(job$n_rows), job$params, info)
+
+    if (!is.data.frame(out)) stop(tr("not_df", class(out)[1]))
+    if (!"file" %in% names(out)) stop(tr("missing_file_col"))
+    out_files <- as.character(out$file)
+    missing_files <- out_files[!file.exists(file.path(output_dir, out_files))]
+    if (length(missing_files)) stop(tr("missing_out_files", paste(utils::head(missing_files, 5), collapse = ", ")))
+
+    utils::write.csv(out, manifest_out, row.names = FALSE, fileEncoding = "UTF-8")
+    elapsed <- round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 2)
+    write_json_atomic(list(ok = TRUE, elapsed = elapsed, n_rows = nrow(out)), status_path)
+    cat(tr("done_media", nrow(out), elapsed), "\n", sep = "")
+  }
   0L
 }, error = function(e) trace <<- sys.calls()), error = function(e) {
   msg <- conditionMessage(e)

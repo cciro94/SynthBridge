@@ -1,0 +1,8 @@
+# Dipendenze Python per l'algoritmo di image augmentation.
+# Esempi utili (decommentare e fissare le versioni necessarie):
+# torch>=2.1.0
+# torchvision>=0.16.0
+# augly
+pillow>=10.0.0
+numpy>=1.24.0
+pandas>=2.0.0

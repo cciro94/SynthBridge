@@ -75,6 +75,9 @@ ui <- page_navbar(
       .sb-lang .btn { color: rgba(255,255,255,.75); border-color: rgba(255,255,255,.45); padding: .1rem .5rem; }
       .sb-lang .btn:hover { color: #fff; border-color: #fff; }
       .sb-lang .btn.active { color: var(--bs-primary); background: #fff; border-color: #fff; }
+      .sb-settings-btn { color: rgba(255,255,255,.75); border-color: rgba(255,255,255,.45); padding: .1rem .5rem; }
+      .sb-settings-btn:hover { color: #fff; border-color: #fff; }
+      .sb-thumb { height: 120px; object-fit: cover; background: var(--bs-light); }
     ")))
   ),
 
@@ -95,7 +98,8 @@ ui <- page_navbar(
           layout_columns(
             selectInput("csv_sep", tr_ui("csv_sep"), csv_sep_choices(L0)),
             selectInput("csv_dec", tr_ui("csv_dec"), csv_dec_choices(L0))
-          )
+          ),
+          uiOutput("upload_limit_hint_tabular")
         ),
         hr(),
         h6(tr_ui("step_algorithm")),
@@ -134,6 +138,14 @@ ui <- page_navbar(
         DT::DTOutput("synth_preview")
       )
     )
+  ),
+
+  nav_panel(tr_ui("nav_images"), value = "images", icon = icon("image"),
+    media_tab_ui("img_tab", "image", L0)
+  ),
+
+  nav_panel(tr_ui("nav_audio"), value = "audio", icon = icon("volume-high"),
+    media_tab_ui("aud_tab", "audio", L0)
   ),
 
   nav_panel(tr_ui("nav_evaluate"), value = "evaluate", icon = icon("chart-column"),
@@ -187,6 +199,8 @@ ui <- page_navbar(
 
   nav_spacer(),
   nav_item(tags$small(class = "text-muted", tr_ui("tagline"))),
+  nav_item(actionButton("open_settings", NULL, icon = icon("gear"), class = "btn btn-sm sb-settings-btn me-1",
+                        `aria-label` = "Settings")),
   nav_item(lang_switch())
 )
 
@@ -198,14 +212,68 @@ server <- function(input, output, session) {
   lang <- reactive(if (isTRUE(input$lang %in% LANGS)) input$lang else cfg$language)
 
   registry <- reactiveVal(load_algorithms())
+  cfg_rv <- reactiveVal(cfg)
   job <- reactiveVal(NULL)          # run in corso
   job_state <- reactiveVal(NULL)    # ultimo esito di poll_job()
   result <- reactiveVal(NULL)       # list(real, synthetic, run_dir, spec)
   setup_job <- reactiveVal(NULL)    # preparazione ambiente Python in corso
   params_version <- reactiveVal(0)  # per "ripristina default"
   runs_version <- reactiveVal(0)
+  img_external_run <- reactiveVal(NULL)
+  aud_external_run <- reactiveVal(NULL)
 
   dt_options <- function(...) c(list(...), list(language = dt_language(lang())))
+
+  # --- impostazioni (limite upload) ------------------------------------------
+  output$upload_limit_hint_tabular <- renderUI({
+    l <- lang(); mb <- cfg_rv()$max_upload_mb %||% 200
+    div(class = "text-muted small mb-2", tr("upload_limit_hint", l, mb))
+  })
+
+  observeEvent(input$open_settings, {
+    l <- lang()
+    showModal(modalDialog(
+      title = tr("settings_title", l),
+      numericInput("cfg_max_upload_mb", tr("max_upload_label", l),
+                   value = cfg_rv()$max_upload_mb %||% 200, min = 1, max = 10240, step = 10),
+      tags$div(class = "form-text mb-3", tr("max_upload_help", l)),
+      checkboxInput("cfg_save_yaml", tr("save_to_config", l), value = TRUE),
+      footer = tagList(
+        modalButton(tr("cancel_btn", l)),
+        actionButton("apply_settings", tr("apply", l), class = "btn-primary")
+      ),
+      easyClose = TRUE
+    ))
+  })
+
+  observeEvent(input$apply_settings, {
+    l <- lang()
+    val <- suppressWarnings(as.integer(round(input$cfg_max_upload_mb)))
+    if (is.na(val) || val < 1L) {
+      return(showNotification(tr("settings_invalid", l), type = "error"))
+    }
+    options(shiny.maxRequestSize = val * 1024^2)
+    c_new <- cfg_rv()
+    c_new$max_upload_mb <- val
+    cfg_rv(c_new)
+    if (isTRUE(input$cfg_save_yaml)) {
+      cfg_path <- project_path("config.yaml")
+      lines <- readLines(cfg_path, warn = FALSE, encoding = "UTF-8")
+      idx <- grep("^max_upload_mb\\s*:", lines)
+      if (length(idx)) {
+        lines[idx[1]] <- sprintf("max_upload_mb: %d", val)
+      } else {
+        lines <- c(lines, sprintf("max_upload_mb: %d", val))
+      }
+      writeLines(lines, cfg_path, useBytes = FALSE)
+    }
+    removeModal()
+    showNotification(tr("settings_saved", l, val), type = "message")
+  })
+
+  # --- schede Immagini e Audio -----------------------------------------------
+  media_tab_server("img_tab", "image", registry, lang, cfg_rv, setup_job, runs_version, img_external_run)
+  media_tab_server("aud_tab", "audio", registry, lang, cfg_rv, setup_job, runs_version, aud_external_run)
 
   # --- menu tradotti dal server ----------------------------------------------
   observe({
@@ -217,7 +285,7 @@ server <- function(input, output, session) {
 
   # --- algoritmi -----------------------------------------------------------
   observe({
-    choices <- algorithm_choices(registry()$algorithms, lang())
+    choices <- algorithm_choices(algorithms_by_modality(registry()$algorithms, "tabular"), lang())
     sel <- isolate(input$algorithm)
     updateSelectInput(session, "algorithm", choices = choices,
                       selected = if (isTRUE(sel %in% choices)) sel else NULL)
@@ -275,15 +343,16 @@ server <- function(input, output, session) {
   # --- preparazione ambiente Python ------------------------------------------
   observeEvent(input$setup_env, {
     if (!is.null(setup_job())) return(showNotification(tr("setup_already", lang()), type = "warning"))
-    sj <- tryCatch(start_env_setup(spec(), cfg, lang = lang()),
+    sj <- tryCatch(start_env_setup(spec(), cfg_rv(), lang = lang()),
                    error = function(e) { showNotification(conditionMessage(e), type = "error"); NULL })
     req(sj)
+    sj$target <- "tabular"
     setup_job(sj)
     showNotification(tr("setup_started", lang()), duration = 8)
   })
 
   observe({
-    sj <- setup_job(); req(sj)
+    sj <- setup_job(); req(sj, identical(sj$target, "tabular"))
     invalidateLater(1000)
     if (sj$process$is_alive()) {
       job_state(list(state = "setup", log = tail_file(sj$log, 60),
@@ -470,9 +539,11 @@ server <- function(input, output, session) {
     algs <- registry()$algorithms; l <- lang()
     if (!length(algs)) return(message_table("no_valid_alg"))
     tab <- do.call(rbind, lapply(algs, function(a) {
-      r <- algorithm_ready(a, cfg, l)
+      r <- algorithm_ready(a, cfg_rv(), l)
       data.frame(
-        id = a$id, name = loc(a$name, l), backend = a$backend,
+        id = a$id, name = loc(a$name, l),
+        modality = tr(paste0("mod_", a$modality %||% "tabular"), l),
+        backend = a$backend,
         env = if (a$backend == "python") a$python_env else "-",
         params = length(a$params),
         authors = paste(unlist(a$authors %||% "-"), collapse = ", "),
@@ -480,8 +551,8 @@ server <- function(input, output, session) {
         stringsAsFactors = FALSE
       )
     }))
-    names(tab) <- c("id", tr("col_name", l), "backend", tr("col_env", l), tr("col_params", l),
-                    tr("col_authors", l), tr("col_ready", l))
+    names(tab) <- c("id", tr("col_name", l), tr("col_modality", l), "backend", tr("col_env", l),
+                    tr("col_params", l), tr("col_authors", l), tr("col_ready", l))
     DT::datatable(tab, rownames = FALSE, options = dt_options(dom = "ft", pageLength = 100), class = "compact stripe")
   })
 
@@ -515,13 +586,30 @@ server <- function(input, output, session) {
 
   observeEvent(input$load_run, {
     d <- selected_run()
-    if (!file.exists(file.path(d, "synthetic.csv"))) {
-      return(showNotification(tr("run_no_output", lang()), type = "error"))
+    job_meta <- read_json_safely(file.path(d, "job.json"))
+    mod <- (job_meta$modality %||% "tabular")
+    if (mod == "tabular") {
+      if (!file.exists(file.path(d, "synthetic.csv"))) {
+        return(showNotification(tr("run_no_output", lang()), type = "error"))
+      }
+      lr <- load_run(d)
+      s <- registry()$algorithms[[lr$job$algorithm]] %||% list(name = lr$job$algorithm_name %||% lr$job$algorithm)
+      result(list(real = lr$real, synthetic = lr$synthetic, run_dir = d, spec = s))
+      nav_select("main", "evaluate")
+    } else {
+      out_m <- file.path(d, job_meta$output_manifest %||% "output_manifest.csv")
+      if (!file.exists(out_m)) {
+        return(showNotification(tr("run_no_output", lang()), type = "error"))
+      }
+      lr <- load_run(d)
+      if (mod == "image") {
+        img_external_run(lr)
+        nav_select("main", "images")
+      } else {
+        aud_external_run(lr)
+        nav_select("main", "audio")
+      }
     }
-    lr <- load_run(d)
-    s <- registry()$algorithms[[lr$job$algorithm]] %||% list(name = lr$job$algorithm_name %||% lr$job$algorithm)
-    result(list(real = lr$real, synthetic = lr$synthetic, run_dir = d, spec = s))
-    nav_select("main", "evaluate")
   })
 }
 

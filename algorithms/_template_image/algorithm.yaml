@@ -1,0 +1,41 @@
+# ============================================================================
+#  algorithm.yaml - template per algoritmi di augmentation di IMMAGINI
+#  (es. FMix, AugLy, OpenMixup, RICAP).
+#
+#  Copia questa cartella in algorithms/<tuo_id>/ oppure usa:
+#    Rscript tools/new_algorithm.R <tuo_id> image
+# ============================================================================
+
+name: "NOME ALGORITMO IMMAGINI"
+modality: image                       # tabular | image | audio
+requires_labels: false                # true se l'algoritmo usa etichette di classe (es. OpenMixup)
+backend: python                       # python | r
+entry: adapter.py
+python_env: __ID__
+# python_version: "3.11"
+authors: ["Nome Cognome"]
+reference: "https://link-al-paper-o-al-repository"
+description:
+  it: |
+    Template per algoritmi di augmentation di immagini.
+    Sostituisci questo testo con la descrizione dell'algoritmo.
+  en: |
+    Template for image augmentation algorithms.
+    Replace this text with the algorithm description.
+
+params:
+  - name: strength
+    label: {it: "Intensità trasformazione", en: "Augmentation strength"}
+    type: numeric
+    default: 0.5
+    min: 0
+    max: 1
+    step: 0.05
+    help: {it: "Parametro di esempio (sostituire con i parametri dell'algoritmo).",
+           en: "Example parameter (replace with algorithm-specific parameters)."}
+
+  - name: preserve_labels
+    label: {it: "Mantieni etichette", en: "Preserve labels"}
+    type: logical
+    default: true
+    advanced: true
