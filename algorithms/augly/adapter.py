@@ -2,8 +2,8 @@
 Adapter SynthBridge (modalità immagini) per AugLy
 (Papakipos & Bitton, 2022, arXiv:2201.06494).
 
-Per ogni immagine da generare sceglie un'immagine reale (della classe da
-potenziare, se ci sono etichette), applica trasformazioni AugLy con intensità
+Per ogni immagine da generare sceglie un'immagine reale della classe da
+potenziare, applica trasformazioni AugLy con intensità
 casuali e la salva in info["output_dir"]. Restituisce il manifest di output.
 """
 
@@ -13,7 +13,7 @@ import pandas as pd
 
 
 def _allocate(counts, n_rows, balance):
-    """Quante immagini generare per ogni classe."""
+    # quante immagini generare per ogni classe
     classes = list(counts.index)
     if balance:
         deficit = (counts.max() - counts).astype(float)
@@ -32,7 +32,7 @@ def _allocate(counts, n_rows, balance):
 
 
 def _make_ops(params, rng, imaugs):
-    """Trasformazioni AugLy con intensità casuali, valide per UNA immagine."""
+    # Trasformazioni AugLy con intensità casuali, valide per UNA immagine
     ops = []
     if params["max_rotation"] > 0:
         deg = float(rng.uniform(-params["max_rotation"], params["max_rotation"]))
@@ -56,7 +56,7 @@ def _make_ops(params, rng, imaugs):
 
 
 def generate(data: pd.DataFrame, n_rows: int, params: dict, info: dict) -> pd.DataFrame:
-    # --- 1. Import (dentro la funzione: errori più chiari) -------------------
+    # 1. Import (messo dentro la funzione per errori più chiari)
     from PIL import Image
     import augly.image as imaugs
 
@@ -73,7 +73,7 @@ def generate(data: pd.DataFrame, n_rows: int, params: dict, info: dict) -> pd.Da
     ):
         raise ValueError("Attiva almeno una trasformazione.")
 
-    # --- 2. Classi e quante immagini per classe ------------------------------
+    # 2. Classi e quante immagini per classe
     has_labels = "label" in data.columns and data["label"].notna().any()
     if has_labels:
         labels = data["label"].astype(str)
@@ -88,7 +88,7 @@ def generate(data: pd.DataFrame, n_rows: int, params: dict, info: dict) -> pd.Da
     alloc = _allocate(counts, n_rows, params["balance"] and has_labels)
     class_idx = {c: np.where(labels.to_numpy() == c)[0] for c in counts.index}
 
-    # --- 3. Generazione ------------------------------------------------------
+    # 3. Generazione
     rows = []
     done = 0
     identical = 0
