@@ -1,3 +1,0 @@
-Avvio generate() su 150 righe x 5 colonne
-[progress] 100% fatto
-Completato: 150 righe sintetiche in 0.0s
