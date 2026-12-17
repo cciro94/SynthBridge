@@ -1,0 +1,100 @@
+name: "AugLy (immagini)"
+modality: image
+requires_labels: false
+backend: python
+entry: adapter.py
+python_env: augly
+authors: ["Ferial Kechnit"]
+reference: "https://arxiv.org/abs/2201.06494"
+description:
+  it: |
+    Data augmentation di immagini con la libreria **AugLy** (Papakipos & Bitton, 2022).
+    Ogni nuova immagine parte da un'immagine reale e riceve trasformazioni casuali
+    (rotazione, luminosità, contrasto, sfocatura, rumore). Se i dati hanno una colonna
+    `label`, l'opzione di bilanciamento assegna più immagini alle classi più piccole.
+    Limiti: AugLy non crea immagini nuove, ma varianti di quelle esistenti.
+  en: |
+    Image data augmentation with the **AugLy** library (Papakipos & Bitton, 2022).
+    Each new image starts from a real one and gets random transformations
+    (rotation, brightness, contrast, blur, noise). If the data has a `label` column,
+    the balance option gives more images to smaller classes.
+    Limits: AugLy produces variants of existing images, not new ones.
+
+params:
+  - name: balance
+    label: {it: "Bilancia le classi", en: "Balance classes"}
+    type: logical
+    default: true
+    help: {it: "Richiede etichette. Le immagini nuove vanno alle classi più piccole; per bilanciare del tutto scegli un numero pari al totale mancante (lo trovi nel log).", en: "Needs labels. New images go to smaller classes; for full balance use the total shortfall (shown in the log)."}
+
+  - name: max_rotation
+    label: {it: "Rotazione massima (gradi)", en: "Max rotation (degrees)"}
+    type: numeric
+    default: 15
+    min: 0
+    max: 180
+    help: {it: "0 disattiva la rotazione.", en: "0 disables rotation."}
+
+  - name: brightness_range
+    label: {it: "Variazione luminosità", en: "Brightness range"}
+    type: numeric
+    default: 0.3
+    min: 0
+    max: 0.9
+    step: 0.05
+    help: {it: "Fattore casuale tra 1-x e 1+x. 0 disattiva.", en: "Random factor between 1-x and 1+x. 0 disables."}
+
+  - name: contrast_range
+    label: {it: "Variazione contrasto", en: "Contrast range"}
+    type: numeric
+    default: 0.3
+    min: 0
+    max: 0.9
+    step: 0.05
+    help: {it: "Fattore casuale tra 1-x e 1+x. 0 disattiva.", en: "Random factor between 1-x and 1+x. 0 disables."}
+
+  - name: max_blur
+    label: {it: "Sfocatura massima (raggio)", en: "Max blur (radius)"}
+    type: numeric
+    default: 1.0
+    min: 0
+    max: 5
+    step: 0.1
+    help: {it: "0 disattiva la sfocatura.", en: "0 disables blur."}
+
+  - name: noise_var
+    label: {it: "Varianza massima del rumore", en: "Max noise variance"}
+    type: numeric
+    default: 0.003
+    min: 0
+    max: 0.1
+    step: 0.005
+    help: {it: "Rumore casuale. 0 disattiva.", en: "Random noise. 0 disables."}
+
+  - name: p_hflip
+    label: {it: "Probabilità di specchio orizzontale", en: "Horizontal flip probability"}
+    type: numeric
+    default: 0
+    min: 0
+    max: 1
+    step: 0.1
+    help: {it: "Attenzione con immagini mediche: lo specchio può invertire strutture anatomiche. Default 0.", en: "Careful with medical images: flipping can invert anatomy. Default 0."}
+
+  - name: p_apply
+    label: {it: "Probabilità per trasformazione", en: "Probability per transform"}
+    type: numeric
+    default: 0.7
+    min: 0.1
+    max: 1
+    step: 0.05
+    advanced: true
+    help: {it: "Probabilità che ogni trasformazione attiva venga applicata a una immagine (almeno una viene sempre applicata).", en: "Chance that each enabled transform is applied to an image (at least one is always applied)."}
+
+  - name: max_side
+    label: {it: "Lato massimo in pixel (0 = originale)", en: "Max side in pixels (0 = original)"}
+    type: integer
+    default: 0
+    min: 0
+    max: 4096
+    advanced: true
+    help: {it: "Se > 0, le immagini più grandi vengono ridotte prima di augmentarle (più veloce, ma confronta con originali ridotti allo stesso modo).", en: "If > 0, larger images are downscaled before augmentation (faster, but compare against originals downscaled the same way)."}

@@ -1,0 +1,6 @@
+# Dipendenze Python dell'algoritmo, una per riga (come per pip).
+# pandas e numpy sono installati sempre.
+augly==1.0.0
+pillow==13.0.0
+numpy==2.5.5
+python-magic==0.4.27
